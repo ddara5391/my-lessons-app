@@ -1,208 +1,211 @@
 import { auth, db } from './firebase-config.js';
-import { collection, addDoc, onSnapshot, query, orderBy, doc, deleteDoc, updateDoc, where, getDoc, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-import { signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-// --- អថេរសម្រាប់គ្រប់គ្រងស្ថានភាព ---
+import { collection, addDoc, onSnapshot, query, orderBy, doc, deleteDoc, updateDoc, where, getDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { signOut, onAuthStateChanged, updateProfile } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+// --- ១. កំណត់ Editor (Word Style) ---
+const quill = new Quill('#editor', {
+    theme: 'snow',
+    placeholder: 'សរសេរមេរៀនប្អូននៅទីនេះ...',
+    modules: { 
+        toolbar: [
+            [{ 'header': [1, 2, false] }], 
+            ['bold', 'italic', 'underline'], 
+            [{ 'color': [] }], 
+            [{ 'list': 'ordered'}, { 'list': 'bullet' }], 
+            ['blockquote', 'code-block'], 
+            ['clean']
+        ] 
+    }
+});
+
 let currentFolder = 'all';
-let unsubscribeNotes = null;
+let userRole = 'member';
 let editMode = false;
 let editId = null;
-let userRole = 'member'; // លំនាំដើមជា Member
 
-// ១. ត្រួតពិនិត្យការ Login និងឆែកសិទ្ធិ (Role)
+// --- ២. Login & Role Check ---
 onAuthStateChanged(auth, async (user) => {
-    if (!user) {
-        window.location.href = "index.html";
-    } else {
-        try {
-            // ទាញយក Role ពី Firestore
-            const userDoc = await getDoc(doc(db, "users", user.uid));
-            if (userDoc.exists()) {
-                userRole = userDoc.data().role;
-            }
+    if (!user) { window.location.href = "index.html"; }
+    else {
+        const userDoc = await getDoc(doc(db, "users", user.uid));
+        if (userDoc.exists()) userRole = userDoc.data().role;
+        
+        document.getElementById('userAvatar').src = user.photoURL || `https://ui-avatars.com/api/?name=${user.email}&background=0D8ABC&color=fff`;
 
-            // ប្រសិនបើមិនមែន Admin ទេ លាក់ផ្នែកខ្លះនៃ UI
-            if (userRole !== 'admin') {
-                const sidebarAdd = document.querySelector('aside .pt-4');
-                const mainEditor = document.querySelector('main .bg-white');
-                if (sidebarAdd) sidebarAdd.style.display = 'none';
-                if (mainEditor) mainEditor.style.display = 'none';
-            }
-
-            loadFolders(); 
-            loadNotes();
-        } catch (error) {
-            console.error("Error fetching user role:", error);
-            loadFolders(); 
-            loadNotes();
+        if (userRole !== 'admin') {
+            document.getElementById('adminFolderPanel')?.remove();
+            document.getElementById('adminEditor')?.remove();
         }
+        loadFolders();
+        loadNotes();
     }
 });
 
-// ២. គ្រប់គ្រង Folder
-document.getElementById('btnAddFolder')?.addEventListener('click', async () => {
-    const name = document.getElementById('newFolderName').value.trim();
-    if (name) {
-        await addDoc(collection(db, "folders"), { 
-            name: name, 
-            userId: auth.currentUser.uid 
-        });
-        document.getElementById('newFolderName').value = "";
-    }
-});
+// --- ៣. Smart Search Logic ---
+document.getElementById('searchInput')?.addEventListener('input', (e) => {
+    const term = e.target.value.toLowerCase();
+    const noteCards = document.querySelectorAll('.note-card');
+    let hasResult = false;
 
-async function loadFolders() {
-    const list = document.getElementById('folderList');
-    const select = document.getElementById('folderSelect');
-
-    // ១. ទាញយកមេរៀនដែលជា Public ទាំងអស់ដើម្បីដឹងថា Folder ណាខ្លះគួរបង្ហាញ
-    let publicFolderIds = new Set();
-    if (userRole === 'member') {
-        const notesSnapshot = await getDocs(query(collection(db, "notes"), where("status", "==", "public")));
-        notesSnapshot.forEach(doc => {
-            publicFolderIds.add(doc.data().folderId);
-        });
-    }
-
-    // ២. Listen ទៅលើ Collection Folders
-    onSnapshot(collection(db, "folders"), (snap) => {
-        list.innerHTML = `<button onclick="filterByFolder('all', 'មេរៀនទាំងអស់')" class="w-full text-left p-2.5 hover:bg-blue-50 rounded-xl flex items-center text-blue-600 font-bold transition"><i class="fas fa-layer-group mr-3"></i> មេរៀនទាំងអស់</button>`;
-        if (select) select.innerHTML = `<option value="general">📁 ទូទៅ (General)</option>`;
-
-        snap.forEach(d => {
-            const f = d.data();
-            
-            // លក្ខខណ្ឌបង្ហាញ៖ បើជា Admin បង្ហាញទាំងអស់ បើជា Member បង្ហាញតែ Folder ណាដែលមានមេរៀន Public
-            const shouldShow = (userRole === 'admin') || publicFolderIds.has(d.id);
-
-            if (shouldShow) {
-                const deleteBtn = userRole === 'admin' ? `
-                    <button onclick="deleteFolder('${d.id}', '${f.name}')" class="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition px-2">
-                        <i class="fas fa-trash-alt text-[10px]"></i>
-                    </button>` : '';
-
-                list.innerHTML += `
-                    <div class="group flex items-center justify-between p-2 hover:bg-gray-100 rounded-xl cursor-pointer transition">
-                        <div onclick="filterByFolder('${d.id}', '${f.name}')" class="flex items-center text-gray-600 flex-1 truncate pr-2">
-                            <i class="fas fa-folder text-yellow-500 mr-3"></i><span class="truncate text-sm">${f.name}</span>
-                        </div>
-                        ${deleteBtn}
-                    </div>`;
-                
-                if (select) select.innerHTML += `<option value="${d.id}">📁 ${f.name}</option>`;
-            }
-        });
+    noteCards.forEach(card => {
+        const text = card.innerText.toLowerCase();
+        if (text.includes(term)) {
+            card.style.display = 'block';
+            hasResult = true;
+        } else {
+            card.style.display = 'none';
+        }
     });
-}
-window.deleteFolder = async (id, name) => {
-    if (confirm(`លុប Folder "${name}" មែនទេ? មេរៀននឹងមិនបាត់ទេ។`)) {
-        await deleteDoc(doc(db, "folders", id));
-        if (currentFolder === id) filterByFolder('all', 'មេរៀនទាំងអស់');
-    }
+});
+
+// --- ៤. Favorite & Save Functions ---
+window.toggleFavorite = async (id, currentStatus) => {
+    try {
+        await updateDoc(doc(db, "notes", id), { isFavorite: !currentStatus });
+    } catch (e) { console.error(e); }
 };
 
-// ៣. រក្សាទុក និង កែសម្រួលមេរៀន (សម្រាប់តែ Admin)
 document.getElementById('btnSave')?.addEventListener('click', async () => {
-    const text = document.getElementById('noteInput').value.trim();
+    const content = quill.root.innerHTML;
+    if (quill.getText().trim() === "") return alert("សូមសរសេរអ្វីមួយសិន!");
     const fId = document.getElementById('folderSelect').value;
     const st = document.getElementById('statusSelect').value;
-    const btn = document.getElementById('btnSave');
 
-    if (text) {
+    try {
         if (editMode) {
-            await updateDoc(doc(db, "notes", editId), { content: text, folderId: fId, status: st });
-            editMode = false; editId = null;
-            btn.innerText = "រក្សាទុក"; 
-            btn.className = "bg-blue-600 text-white px-8 py-2.5 rounded-xl font-bold hover:bg-blue-700 transition shadow-lg active:scale-95";
+            await updateDoc(doc(db, "notes", editId), { content, folderId: fId, status: st });
+            editMode = false; document.getElementById('btnSave').innerText = "រក្សាទុកមេរៀន";
         } else {
             await addDoc(collection(db, "notes"), { 
-                content: text, 
-                folderId: fId, 
-                status: st, 
-                createdAt: new Date(), 
-                userId: auth.currentUser.uid 
+                content, folderId: fId, status: st, 
+                isFavorite: false, createdAt: new Date(), userId: auth.currentUser.uid 
             });
         }
-        document.getElementById('noteInput').value = "";
-    }
+        quill.setContents([]);
+    } catch (e) { alert(e.message); }
 });
 
-// ៤. បង្ហាញមេរៀនតាមសិទ្ធិ
+// --- ៥. Load Notes with Copy & Favorite Buttons ---
 function loadNotes() {
-    if (unsubscribeNotes) unsubscribeNotes();
-
-    let q;
-    if (userRole === 'member') {
-        // បើជា Member ឱ្យឃើញតែមេរៀន Public ប៉ុណ្ណោះ
-        q = query(collection(db, "notes"), where("status", "==", "public"), orderBy("createdAt", "desc"));
-    } else {
-        // បើជា Admin អាចមើលតាម Folder
-        if (currentFolder !== 'all') {
-            q = query(collection(db, "notes"), where("folderId", "==", currentFolder), orderBy("createdAt", "desc"));
-        } else {
-            q = query(collection(db, "notes"), orderBy("createdAt", "desc"));
-        }
-    }
-
-    unsubscribeNotes = onSnapshot(q, (snap) => {
+    let q = query(collection(db, "notes"), orderBy("createdAt", "desc"));
+    if (userRole === 'member') q = query(collection(db, "notes"), where("status", "==", "public"), orderBy("createdAt", "desc"));
+    
+    onSnapshot(q, (snap) => {
         const list = document.getElementById('noteList');
+        if (snap.empty) {
+            list.innerHTML = `<div class="text-center py-20 text-gray-400"><i class="fas fa-folder-open fa-3x mb-4 opacity-20"></i><p>មិនទាន់មានមេរៀននៅឡើយទេ</p></div>`;
+            return;
+        }
         list.innerHTML = "";
         snap.forEach(d => {
             const n = d.data();
+            if (currentFolder !== 'all' && n.folderId !== currentFolder) return;
             
-            const actions = userRole === 'admin' ? `
-                <div class="flex flex-col gap-3">
-                    <button onclick="editNote('${d.id}', \`${n.content}\`, '${n.folderId}', '${n.status}')" class="text-gray-300 hover:text-orange-500 transition"><i class="fas fa-edit"></i></button>
-                    <button onclick="deleteNote('${d.id}')" class="text-gray-300 hover:text-red-400 transition"><i class="fas fa-trash"></i></button>
-                </div>` : '';
+            const isFav = n.isFavorite ? 'text-yellow-400' : 'text-gray-300';
 
             list.innerHTML += `
-                <div class="bg-white p-5 rounded-2xl shadow-sm border-l-4 ${n.status === 'public' ? 'border-blue-500' : 'border-red-400 bg-red-50/30'} mb-4 transition hover:shadow-md">
-                    <div class="flex justify-between gap-4">
-                        <p class="text-gray-700 whitespace-pre-wrap flex-1 leading-relaxed">${n.content}</p>
-                        ${actions}
+                <div class="note-card bg-white p-6 rounded-3xl shadow-sm border-l-4 ${n.status === 'public' ? 'border-blue-500' : 'border-red-400'} transition hover:shadow-md">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="ql-editor p-0 flex-1 text-gray-700">${n.content}</div>
+                        <button onclick="toggleFavorite('${d.id}', ${n.isFavorite})" class="ml-4 text-xl ${isFav} hover:scale-125 transition">
+                            <i class="fas fa-star"></i>
+                        </button>
                     </div>
-                    <div class="mt-4 pt-3 border-t flex items-center text-[10px] text-gray-400 font-bold uppercase tracking-widest">
-                        <span class="${n.status === 'public' ? 'text-blue-500' : 'text-red-500'}">${n.status}</span>
-                        <span class="mx-2">•</span>
-                        <span>${new Date(n.createdAt?.toDate()).toLocaleString()}</span>
+                    
+                    <div class="flex justify-between items-center pt-4 border-t border-gray-50">
+                        <div class="flex gap-2">
+                            <button onclick="copyNote('${d.id}')" class="text-xs bg-gray-100 text-gray-600 px-3 py-1.5 rounded-lg hover:bg-blue-50 hover:text-blue-600 transition">
+                                <i class="fas fa-copy mr-1"></i> ចម្លង
+                            </button>
+                        </div>
+
+                        ${userRole === 'admin' ? `
+                        <div class="flex gap-4">
+                            <button onclick="editNote('${d.id}', \`${n.content.replace(/`/g, '\\`').replace(/\$/g, '\\$')}\`, '${n.folderId}', '${n.status}')" class="text-orange-400 text-sm font-bold">កែ</button>
+                            <button onclick="deleteNote('${d.id}')" class="text-red-300 text-sm font-bold">លុប</button>
+                        </div>` : ''}
                     </div>
+                    <div id="text-${d.id}" class="hidden">${quill.getText()}</div>
                 </div>`;
         });
     });
 }
 
-// ៥. មុខងារជំនួយ
-window.editNote = (id, content, fId, st) => {
-    editMode = true; editId = id;
-    document.getElementById('noteInput').value = content;
-    document.getElementById('folderSelect').value = fId;
-    document.getElementById('statusSelect').value = st;
-    const btn = document.getElementById('btnSave');
-    btn.innerText = "ធ្វើបច្ចុប្បន្នភាព"; 
-    btn.className = "bg-orange-500 text-white px-8 py-2.5 rounded-xl font-bold transition shadow-lg active:scale-95";
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+// --- ៦. Helper Functions ---
+window.copyNote = (id) => {
+    const el = document.createElement('textarea');
+    const content = document.querySelector(`#noteList [onclick*="${id}"]`).closest('.note-card').querySelector('.ql-editor').innerText;
+    el.value = content;
+    document.body.appendChild(el);
+    el.select();
+    document.execCommand('copy');
+    document.body.removeChild(el);
+    alert("បានចម្លងអត្ថបទមេរៀនរួចរាល់!");
 };
 
-window.deleteNote = async (id) => { if (confirm("លុបមេរៀននេះមែនទេ?")) await deleteDoc(doc(db, "notes", id)); };
-window.filterByFolder = (id, name) => { currentFolder = id; document.getElementById('currentViewTitle').innerText = name; loadNotes(); };
+window.filterByFolder = (id, name) => { 
+    currentFolder = id; 
+    document.getElementById('currentViewTitle').innerText = name; 
+    loadNotes(); 
+};
 
-// Search & Dark Mode
-document.getElementById('searchInput').addEventListener('input', (e) => {
-    const term = e.target.value.toLowerCase();
-    document.querySelectorAll('#noteList > div').forEach(card => {
-        const text = card.querySelector('p').innerText.toLowerCase();
-        card.style.display = text.includes(term) ? 'block' : 'none';
+window.deleteNote = async (id) => { if(confirm("លុបមេរៀននេះ?")) await deleteDoc(doc(db, "notes", id)); };
+window.deleteFolder = async (id) => { if(confirm("លុប Folder និងមេរៀនក្នុងនេះ?")) await deleteDoc(doc(db, "folders", id)); };
+
+window.editNote = (id, content, fId, st) => {
+    editMode = true; editId = id; quill.root.innerHTML = content;
+    document.getElementById('folderSelect').value = fId;
+    document.getElementById('statusSelect').value = st;
+    document.getElementById('btnSave').innerText = "Update មេរៀន";
+    window.scrollTo({top: 0, behavior: 'smooth'});
+};
+
+// Folder Logic
+async function loadFolders() {
+    onSnapshot(collection(db, "folders"), (snap) => {
+        const list = document.getElementById('folderList');
+        const select = document.getElementById('folderSelect');
+        if(!list) return;
+        list.innerHTML = `<button onclick="filterByFolder('all', 'មេរៀនទាំងអស់')" class="w-full text-left p-2.5 hover:bg-blue-50 rounded-xl flex items-center text-blue-600 font-bold transition"><i class="fas fa-layer-group mr-3"></i> ទាំងអស់</button>`;
+        if(select) select.innerHTML = `<option value="general">📁 ទូទៅ</option>`;
+        snap.forEach(d => {
+            const f = d.data();
+            list.innerHTML += `
+                <div class="group flex items-center justify-between p-1 hover:bg-gray-100 rounded-xl transition">
+                    <button onclick="filterByFolder('${d.id}', '${f.name}')" class="flex-1 text-left p-1.5 text-gray-500 text-sm truncate">
+                        <i class="fas fa-folder mr-3 text-yellow-500"></i> ${f.name}
+                    </button>
+                    ${userRole === 'admin' ? `<button onclick="deleteFolder('${d.id}')" class="opacity-0 group-hover:opacity-100 text-red-300 px-2 hover:text-red-500"><i class="fas fa-times-circle"></i></button>` : ''}
+                </div>`;
+            if(select) select.innerHTML += `<option value="${d.id}">📁 ${f.name}</option>`;
+        });
     });
-});
+}
 
-const darkBtn = document.getElementById('darkControl');
-if (localStorage.getItem('theme') === 'dark') document.body.classList.add('dark-mode');
-darkBtn?.addEventListener('click', () => {
+// Dark Mode & Profile
+document.getElementById('darkControl').onclick = () => {
     document.body.classList.toggle('dark-mode');
-    const isDark = document.body.classList.contains('dark-mode');
-    localStorage.setItem('theme', isDark ? 'dark' : 'light');
-    const icon = document.getElementById('darkIcon');
-    if (icon) icon.className = isDark ? 'fas fa-sun' : 'fas fa-moon';
-});
+    localStorage.setItem('theme', document.body.classList.contains('dark-mode') ? 'dark' : 'light');
+};
+if(localStorage.getItem('theme') === 'dark') document.body.classList.add('dark-mode');
 
-document.getElementById('btnLogout').addEventListener('click', () => signOut(auth));
+document.getElementById('profileTrigger').onclick = () => {
+    const u = auth.currentUser;
+    document.getElementById('editDisplayName').value = u.displayName || "";
+    document.getElementById('editPhotoURL').value = u.photoURL || "";
+    document.getElementById('previewAvatar').src = u.photoURL || `https://ui-avatars.com/api/?name=${u.email}`;
+    document.getElementById('profileModal').classList.remove('hidden');
+};
+document.getElementById('btnCancel').onclick = () => document.getElementById('profileModal').classList.add('hidden');
+document.getElementById('btnUpdateProfile').onclick = async () => {
+    await updateProfile(auth.currentUser, { displayName: document.getElementById('editDisplayName').value, photoURL: document.getElementById('editPhotoURL').value });
+    await updateDoc(doc(db, "users", auth.currentUser.uid), { displayName: document.getElementById('editDisplayName').value, photoURL: document.getElementById('editPhotoURL').value });
+    location.reload();
+};
+
+document.getElementById('btnAddFolder')?.addEventListener('click', async () => {
+    const name = document.getElementById('newFolderName').value;
+    if(name) await addDoc(collection(db, "folders"), { name, userId: auth.currentUser.uid });
+    document.getElementById('newFolderName').value = "";
+});
+document.getElementById('btnLogout').onclick = () => signOut(auth);
