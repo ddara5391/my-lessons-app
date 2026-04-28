@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Library - Professional Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Kantumruy Pro', sans-serif; transition: all 0.3s ease; }
+        
+        /* Custom Dark Mode */
+        .dark-mode { background-color: #0f172a !important; color: #f1f5f9 !important; }
+        .dark-mode header { background-color: #1e293b !important; border-bottom: 1px solid #334155; }
+        .dark-mode aside { background-color: #1e293b !important; border-right: 1px solid #334155; }
+        .dark-mode .bg-white { background-color: #1e293b !important; border: 1px solid #334155 !important; color: white; }
+        .dark-mode input, .dark-mode textarea, .dark-mode select { 
+            background-color: #334155 !important; color: white !important; border-color: #475569 !important; 
+        }
+        .dark-mode p, .dark-mode h1, .dark-mode h2, .dark-mode h3, .dark-mode span { color: #f1f5f9 !important; }
+        
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-gray-50 flex flex-col h-screen overflow-hidden">
+
+    <header class="bg-blue-600 text-white p-3 shadow-md z-20 shrink-0">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <h1 class="font-bold italic text-xl flex items-center shrink-0">
+                <i class="fas fa-book-open-reader mr-2 text-yellow-300"></i> My Library
+            </h1>
+
+            <div class="relative w-full max-w-md hidden sm:block">
+                <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-blue-200">
+                    <i class="fas fa-search"></i>
+                </span>
+                <input type="text" id="searchInput" class="w-full p-2 pl-10 rounded-xl bg-blue-500 border-none placeholder-blue-100 text-white focus:ring-2 focus:ring-white outline-none transition" placeholder="ស្វែងរកមេរៀន...">
+            </div>
+
+            <div class="flex items-center space-x-2 shrink-0">
+                <button id="darkControl" class="p-2 hover:bg-blue-500 rounded-full transition"><i id="darkIcon" class="fas fa-moon"></i></button>
+                <button id="btnLogout" class="text-xs font-bold bg-white text-blue-600 px-4 py-2 rounded-lg hover:bg-blue-50 transition">ចាកចេញ</button>
+            </div>
+        </div>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden">
+        <aside class="w-64 bg-white border-r hidden md:flex flex-col p-4 overflow-y-auto shadow-sm">
+            <h2 class="text-[10px] font-bold text-gray-400 mb-4 uppercase tracking-widest">តំបន់ Folder</h2>
+            <div id="folderList" class="space-y-1 mb-6 flex-1">
+                </div>
+            
+            <div class="pt-4 border-t">
+                <input type="text" id="newFolderName" placeholder="ឈ្មោះ Folder..." class="w-full p-2 text-xs border rounded-lg mb-2 outline-none focus:border-blue-400">
+                <button id="btnAddFolder" class="w-full bg-blue-600 text-white text-xs py-2 rounded-lg font-bold hover:bg-blue-700">+ បង្កើត Folder</button>
+            </div>
+        </aside>
+
+        <main class="flex-1 p-4 overflow-y-auto bg-transparent">
+            <div class="max-w-2xl mx-auto">
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 mb-6 transition-all hover:shadow-md">
+                    <textarea id="noteInput" class="w-full p-3 border-none focus:ring-0 outline-none text-gray-700 text-lg mb-3" rows="3" placeholder="តើប្អូនចង់កត់ត្រាអ្វីនៅថ្ងៃនេះ?"></textarea>
+                    <div class="flex flex-wrap gap-2 justify-between items-center pt-3 border-t">
+                        <div class="flex gap-2">
+                            <select id="folderSelect" class="text-xs border-none bg-gray-100 p-2 rounded-lg cursor-pointer font-bold text-gray-600 outline-none">
+                                <option value="general">📁 ទូទៅ</option>
+                            </select>
+                            <select id="statusSelect" class="text-xs border-none bg-gray-100 p-2 rounded-lg cursor-pointer font-bold text-gray-600 outline-none">
+                                <option value="public">🔓 បង្ហាញ</option>
+                                <option value="private">🔒 លាក់</option>
+                            </select>
+                        </div>
+                        <button id="btnSave" class="bg-blue-600 text-white px-8 py-2.5 rounded-xl font-bold hover:bg-blue-700 transition shadow-lg active:scale-95">រក្សាទុក</button>
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-center mb-6 px-1">
+                    <h3 id="currentViewTitle" class="text-lg font-bold text-gray-700">មេរៀនទាំងអស់</h3>
+                </div>
+
+                <div id="noteList" class="space-y-4 pb-10">
+                    </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module" src="js/app.js"></script>
+</body>
+</html>
